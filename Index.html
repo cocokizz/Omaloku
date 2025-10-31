@@ -1,0 +1,937 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Digital Guest List (Live)</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Import Firebase libraries -->
+    <script type="module">
+        import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
+        import { getAuth, signInAnonymously, signInWithCustomToken, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
+        import { 
+            getFirestore, 
+            collection, 
+            doc, 
+            addDoc, 
+            updateDoc, 
+            onSnapshot,
+            getDocs,
+            writeBatch,
+            setLogLevel
+        } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+
+        // --- FIREBASE CONFIG (Provided by environment) ---
+        let db, auth, appId;
+        const guestsCollectionPath = () => `/artifacts/${appId}/public/data/guestlist`;
+        
+        // This is the original list, used only to seed the database the very first time.
+        const originalGuestData = [
+            { name: "Christina Hobbs", group: "Artist", fee: "N/A", notes: "Artist - Design", getsBadge: true, checked: false },
+            { name: "Rita", group: "Artist", fee: "N/A", notes: "Artist - Design", getsBadge: true, checked: false },
+            { name: "Fellippe Pacc", group: "Artist", fee: "N/A", notes: "Artist - Design", getsBadge: true, checked: true },
+            { name: "DJ Hugo Boss Silva", group: "Artist", fee: "N/A", notes: "Artist - DJ Kizomba", getsBadge: true, checked: false },
+            { name: "DJ Jack (Joao Ftecas)", group: "Artist", fee: "N/A", notes: "Artist - DJ Kizomba", getsBadge: true, checked: false },
+            { name: "DJ Ra (Rabbit N'gwe)", group: "Artist", fee: "N/A", notes: "Artist - DJ Kizomba", getsBadge: true, checked: true },
+            { name: "DJ Snakes (Paraiso)", group: "Artist", fee: "N/A", notes: "Artist - DJ Kizomba", getsBadge: true, checked: false },
+            { name: "DJ Joe Henderson", group: "Artist", fee: "N/A", notes: "Artist - DJ Urban", getsBadge: true, checked: false },
+            { name: "DJ Mell G (Melanie Linders)", group: "Artist", fee: "N/A", notes: "Artist - DJ Urban", getsBadge: true, checked: true },
+            { name: "DJ Sai Sai (Saidou Manes)", group: "Artist", fee: "N/A", notes: "Artist - DJ Urban", getsBadge: true, checked: true },
+            { name: "DJ X-tra", group: "Artist", fee: "N/A", notes: "Artist - DJ Urban", getsBadge: true, checked: true },
+            { name: "DJ Walter Correia", group: "Artist", fee: "N/A", notes: "Artist - DJ Urban", getsBadge: true, checked: true },
+            { name: "B-Art", group: "Artist", fee: "N/A", notes: "Artist - Master of ceremony", getsBadge: true, checked: false },
+            { name: "Didier Bolombo", group: "Artist", fee: "N/A", notes: "Artist - Partner", getsBadge: true, checked: false },
+            { name: "Wress (partner Charlotte Gengoux)", group: "Artist", fee: "N/A", notes: "Artist - Partner", getsBadge: true, checked: false },
+            { name: "T(eacher) Georss partner Graiche", group: "Artist", fee: "N/A", notes: "Artist - Partner", getsBadge: true, checked: false },
+            { name: "Selena Zwang", group: "Artist", fee: "N/A", notes: "Artist - Teacher Kizomba", getsBadge: true, checked: false },
+            { name: "Issa", group: "Artist", fee: "N/A", notes: "Artist - Teacher Kizomba", getsBadge: true, checked: false },
+            { name: "Mady Keita partner (Issa)", group: "Artist", fee: "N/A", notes: "Artist - Teacher Kizomba", getsBadge: true, checked: true },
+            { name: "Aurelie D.", group: "Artist", fee: "N/A", notes: "Artist - Teacher Kizomba", getsBadge: true, checked: false },
+            { name: "Patrick Yuwa", group: "Artist", fee: "N/A", notes: "Artist - Teacher Kizomba", getsBadge: true, checked: false },
+            { name: "Valde-nice", group: "Artist", fee: "N/A", notes: "Artist - Teacher Kizomba", getsBadge: true, checked: true },
+            { name: "Sonia Do Sacramento Nicolau", group: "Artist", fee: "N/A", notes: "Artist - Teacher Urban", getsBadge: true, checked: false },
+            { name: "Bicky Burger", group: "Artist", fee: "N/A", notes: "Artist - Teacher Urban", getsBadge: true, checked: false },
+            { name: "Nathalie Jeppener", group: "Artist", fee: "N/A", notes: "Artist - Teacher Urban", getsBadge: true, checked: false },
+            { name: "Fola Flow", group: "Artist", fee: "N/A", notes: "Artist - Teacher Urban", getsBadge: true, checked: false },
+            { name: "Cyril De Brukelaer", group: "Artist", fee: "N/A", notes: "Artist - Teacher Urban", getsBadge: true, checked: false },
+            { name: "Ally Tanti", group: "Artist", fee: "N/A", notes: "Artist - Teacher Urban", getsBadge: true, checked: false },
+            { name: "Jaqueline A. Pinto", group: "Artist", fee: "N/A", notes: "Artist - Teacher Urban", getsBadge: true, checked: true },
+            { name: "Tania", group: "Artist", fee: "N/A", notes: "Artist - Teacher Urban", getsBadge: true, checked: true },
+            { name: "Mattias DG", group: "Artist", fee: "N/A", notes: "Artist - Video/photo", getsBadge: true, checked: false },
+            { name: "Armand Ypenzaat", group: "Artist", fee: "N/A", notes: "Artist - Video/photo", getsBadge: true, checked: false },
+            { name: "Slamane Georges", group: "Artist", fee: "N/A", notes: "Artist - Video/photo", getsBadge: true, checked: false },
+            { name: "Farantini", group: "Artist", fee: "N/A", notes: "", getsBadge: true, checked: false },
+            { name: "Emiliano Lima", group: "Guest", fee: "€20", notes: "Group Farantini. €20 for drink card & cloakroom.", getsBadge: false, checked: false },
+            { name: "Joe Toppin", group: "Guest", fee: "€20", notes: "Group Farantini. €20 for drink card & cloakroom.", getsBadge: false, checked: true },
+            { name: "Laura Cobos", group: "Guest", fee: "€20", notes: "Group Farantini. €20 for drink card & cloakroom.", getsBadge: false, checked: true },
+            { name: "Letizia Culicchi", group: "Guest", fee: "€20", notes: "Group Farantini. €20 for drink card & cloakroom.", getsBadge: false, checked: true },
+            { name: "Anne Aymone", group: "Guest", fee: "€20", notes: "Group Guy. €20 for drink card & cloakroom.", getsBadge: false, checked: true },
+            { name: "Caroline", group: "Guest", fee: "€20", notes: "Group Guy. €20 for drink card & cloakroom.", getsBadge: false, checked: true },
+            { name: "Alina Baranova", group: "Guest", fee: "€20", notes: "Group Lana. €20 for drink card & cloakroom.", getsBadge: false, checked: true },
+            { name: "Celine", group: "Guest", fee: "€20", notes: "Group Lana. €20 for drink card & cloakroom.", getsBadge: false, checked: false },
+            { name: "Elisa Marie Balduenue", group: "Guest", fee: "€20", notes: "Group Lana. €20 for drink card & cloakroom.", getsBadge: false, checked: true },
+            { name: "Jeanne Dietat", group: "Guest", fee: "€20", notes: "Group Lana. €20 for drink card & cloakroom.", getsBadge: false, checked: false },
+            { name: "Lina", group: "Guest", fee: "€20", notes: "Group Lana. €20 for drink card & cloakroom.", getsBadge: false, checked: true },
+            { name: "Maria Cheiser", group: "Guest", fee: "€20", notes: "Group Lana. €20 for drink card & cloakroom.", getsBadge: false, checked: true },
+            { name: "Marina Koshewnikow", group: "Guest", fee: "€20", notes: "Group Lana. €20 for drink card & cloakroom.", getsBadge: false, checked: true },
+            { name: "Myke Marty", group: "Guest", fee: "€20", notes: "Group Lana. €20 for drink card & cloakroom.", getsBadge: false, checked: false },
+            { name: "Patrick Louis", group: "Guest", fee: "€20", notes: "Group Lana. €20 for drink card & cloakroom.", getsBadge: false, checked: false },
+            { name: "Thierno Diallo", group: "Guest", fee: "€20", notes: "Group Lana. €20 for drink card & cloakroom.", getsBadge: false, checked: true },
+            { name: "Aleks Borisevich", group: "Guest", fee: "€20", notes: "Group Valenc. €20 for drink card & cloakroom.", getsBadge: false, checked: false },
+            { name: "Julie Lameyse", group: "Guest", fee: "€20", notes: "Group Valenc. €20 for drink card & cloakroom.", getsBadge: false, checked: false },
+            { name: "Myriam Horvath", group: "Guest", fee: "€20", notes: "Group Valenc. €20 for drink card & cloakroom.", getsBadge: false, checked: false },
+            { name: "Valenc", group: "Guest", fee: "€20", notes: "Group Valenc. €20 for drink card & cloakroom.", getsBadge: false, checked: true },
+            { name: "VANDE VANNET Viki", group: "Guest", fee: "€20", notes: "Group Valenc. €20 for drink card & cloakroom.", getsBadge: false, checked: false },
+            { name: "Yannic Pierick", group: "Guest", fee: "€20", notes: "Group Valenc. €20 for drink card & cloakroom.", getsBadge: false, checked: true },
+            { name: "Yanis Mseyef", group: "Guest", fee: "€20", notes: "Group Valenc. €20 for drink card & cloakroom.", getsBadge: false, checked: false },
+            { name: "YELENA PAUTOVA", group: "Guest", fee: "€20", notes: "Group Valenc. €20 for drink card & cloakroom.", getsBadge: false, checked: false },
+            { name: "Aida Petrosyan", group: "Team", fee: "Promo", notes: "Team - Promo", getsBadge: true, checked: false },
+            { name: "Aude Rey", group: "Team", fee: "Promo", notes: "Team - Promo", getsBadge: true, checked: false },
+            { name: "Binta Kjane", group: "Team", fee: "Promo", notes: "Team - Promo", getsBadge: true, checked: false },
+            { name: "Elvira Kuzova", group: "Team", fee: "Promo", notes: "Team - Promo", getsBadge: true, checked: false },
+            { name: "Isabelle Vincencet", group: "Team", fee: "Promo", notes: "Team - Promo", getsBadge: true, checked: false },
+            { name: "Molle", group: "Team", fee: "Promo", notes: "Team - Promo", getsBadge: true, checked: false },
+            { name: "Sara Estrelinha Mars", group: "Team", fee: "Promo", notes: "Team - Promo", getsBadge: true, checked: false },
+            { name: "Shyna Kobo", group: "Team", fee: "Promo", notes: "Team - Promo", getsBadge: true, checked: true },
+            { name: "Silvia", group: "Team", fee: "Promo", notes: "Team - Promo", getsBadge: true, checked: true },
+            { name: "Valentina Kostetska", group: "Team", fee: "Promo", notes: "Team - Promo", getsBadge: true, checked: false },
+            { name: "David Azucar", group: "Team", fee: "Promo", notes: "Team - Promo", getsBadge: true, checked: true },
+            { name: "Felicien", group: "Team", fee: "Shannah", notes: "Team - Shannah", getsBadge: true, checked: false },
+            { name: "Liesje Goffin", group: "Team", fee: "Shannah", notes: "Team - Shannah", getsBadge: true, checked: false },
+            { name: "Lisa Caelen", group: "Team", fee: "Shannah", notes: "Team - Shannah", getsBadge: true, checked: false },
+            { name: "Malory Mangarotti", group: "Team", fee: "Shannah", notes: "Team - Shannah", getsBadge: true, checked: false },
+            { name: "Mel Anckaer", group: "Team", fee: "Shannah", notes: "Team - Shannah", getsBadge: true, checked: false },
+            { name: "Myri (sore mimi's)", group: "Team", fee: "Shannah", notes: "Team - Shannah", getsBadge: true, checked: false },
+            { name: "Nancy Van Bettingen", group: "Team", fee: "Shannah", notes: "Team - Shannah", getsBadge: true, checked: false },
+            { name: "Shyrel Bons", group: "Team", fee: "Shannah", notes: "Team - Shannah", getsBadge: true, checked: true },
+            { name: "Yannic Overstraeten", group: "Team", fee: "Shannah", notes: "Team - Shannah", getsBadge: true, checked: false },
+            { name: "Abdoul Misterkizz (transport manager)", group: "Team", fee: "General", notes: "Team - General", getsBadge: true, checked: false },
+            { name: "Aurore", group: "Team", fee: "General", notes: "Team - General", getsBadge: true, checked: false },
+            { name: "Lu Paz (Artist manager)", group: "Team", fee: "General", notes: "Team - General", getsBadge: true, checked: false },
+            { name: "Margreet Hbe(promotion manager)", group: "Team", fee: "General", notes: "Team - General", getsBadge: true, checked: true },
+            { name: "Marilja (volunteer manager)", group: "Team", fee: "General", notes: "Team - General", getsBadge: true, checked: false },
+            { name: "Idrissa", group: "Team", fee: "Security", notes: "Team - Security", getsBadge: true, checked: false },
+            { name: "Noel Mol", group: "Team", fee: "Security", notes: "Team - Security", getsBadge: true, checked: false },
+            { name: "Ryan Romano", group: "Team", fee: "Security", notes: "Team - Security", getsBadge: true, checked: false },
+            { name: "Ugo", group: "Team", fee: "Security", notes: "Team - Security", getsBadge: true, checked: false },
+            { name: "Chantal Leusink", group: "Guest", fee: "€20", notes: "", getsBadge: false, checked: false },
+            { name: "Placide Moboni", group: "Guest", fee: "€20", notes: "", getsBadge: false, checked: false },
+            { name: "Remmie Hersisia", group: "Guest", fee: "OK", notes: "", getsBadge: false, checked: false },
+            { name: "Ivo Shimwa", group: "Guest", fee: "€50 + €20 card = €70", notes: "full pass. No pay 40 entry", getsBadge: false, checked: true },
+            { name: "Anna Twinny", group: "Guest", fee: "OK", notes: "", getsBadge: false, checked: false },
+            { name: "Kara Hawk", group: "Guest", fee: "€20", notes: "", getsBadge: false, checked: false },
+            { name: "Bruno Mystersb", group: "Guest", fee: "€20", notes: "", getsBadge: false, checked: false },
+            { name: "Richmond Roger", group: "Guest", fee: "€20", notes: "", getsBadge: false, checked: false },
+            { name: "Louis Moon", group: "Guest", fee: "€20", notes: "", getsBadge: false, checked: true },
+            { name: "Pharoh Monchy", group: "Guest", fee: "€20", notes: "", getsBadge: false, checked: true },
+            { name: "Kaba Mignon", group: "Guest", fee: "€20", notes: "", getsBadge: false, checked: false },
+            { name: "Sandra", group: "Guest", fee: "€20", notes: "", getsBadge: false, checked: true },
+            { name: "Jean Christian Tetou", group: "Guest", fee: "€20", notes: "", getsBadge: false, checked: true },
+            { name: "Rita (security partner)", group: "Guest", fee: "€20", notes: "€20 for drink card & cloakroom.", getsBadge: false, checked: false },
+            { name: "Aline Mol", group: "Guest", fee: "€20", notes: "€20 for drink card & cloakroom.", getsBadge: false, checked: false },
+            { name: "Anne Sophie", group: "Guest", fee: "€20", notes: "€20 for drink card & cloakroom.", getsBadge: false, checked: false },
+            { name: "Anto(day pass)", group: "Guest", fee: "€20", notes: "€20 for drink card & cloakroom.", getsBadge: false, checked: false },
+            { name: "Evy(day pass)", group: "Guest", fee: "€20", notes: "€20 for drink card & cloakroom.", getsBadge: false, checked: true },
+            { name: "Djamila(day pass)", group: "Guest", fee: "€20", notes: "€20 for drink card & cloakroom.", getsBadge: false, checked: true },
+            { name: "Djamel", group: "Guest", fee: "€20", notes: "€20 for drink card & cloakroom.", getsBadge: false, checked: false },
+            { name: "Patrick S.", group: "Guest", fee: "€20", notes: "€20 for drink card & cloakroom.", getsBadge: false, checked: false },
+            { name: "Patrizia", group: "Guest", fee: "€20", notes: "€20 for drink card & cloakroom.", getsBadge: false, checked: false },
+            { name: "Meriam Morch", group: "Guest", fee: "€20", notes: "€20 for drink card & cloakroom.", getsBadge: false, checked: false },
+            { name: "Meriam's friend", group: "Guest", fee: "€20", notes: "€20 for drink card & cloakroom.", getsBadge: false, checked: false },
+            { name: "E.J.", group: "Guest", fee: "€20", notes: "€20 for drink card & cloakroom.", getsBadge: false, checked: false },
+            { name: "Inga Tumbler", group: "Guest", fee: "€20", notes: "€20 for drink card & cloakroom.", getsBadge: false, checked: false },
+            { name: "Inga's friend", group: "Guest", fee: "€20", notes: "€20 for drink card & cloakroom.", getsBadge: false, checked: false },
+            { name: "Eli Matamba Na Biso", group: "Guest", fee: "€20", notes: "€20 for drink card & cloakroom.", getsBadge: false, checked: false },
+            { name: "Mirela", group: "Guest", fee: "€20", notes: "€20 for drink card & cloakroom.", getsBadge: false, checked: false },
+            { name: "T(eacher) Gesche", group: "Guest", fee: "€20", notes: "€20 for drink card & cloakroom.", getsBadge: false, checked: false },
+            { name: "Mima Bob partner", group: "Guest", fee: "€20", notes: "€20 for drink card & cloakroom.", getsBadge: false, checked: false },
+            { name: "Mima Bob", group: "Guest", fee: "€20", notes: "€20 for drink card & cloakroom.", getsBadge: false, checked: false },
+            { name: "Diego Araujo", group: "Guest", fee: "€20", notes: "OK. €20 for drink card & cloakroom.", getsBadge: false, checked: true },
+            { name: "Tatiana", group: "Guest", fee: "€20", notes: "€20 for drink card & cloakroom.", getsBadge: false, checked: false },
+            { name: "Cherry Davis", group: "Guest", fee: "€20", notes: "€20 for drink card & cloakroom.", getsBadge: false, checked: false },
+            { name: "Nabila", group: "Guest", fee: "€20", notes: "€20 for drink card & cloakroom.", getsBadge: false, checked: false },
+            { name: "Aiwu O.", group: "Guest", fee: "€20", notes: "€20 for drink card & cloakroom.", getsBadge: false, checked: true },
+            { name: "Cat Moon", group: "Guest", fee: "€20", notes: "€20 for drink card & cloakroom.", getsBadge: false, checked: false },
+            { name: "Valerie D.", group: "Guest", fee: "€20", notes: "€20 for drink card & cloakroom.", getsBadge: false, checked: true },
+            { name: "Lamar", group: "Guest", fee: "€20", notes: "€20 for drink card & cloakroom.", getsBadge: false, checked: false },
+            { name: "Alex F.", group: "Guest", fee: "€20", notes: "€20 for drink card & cloakroom.", getsBadge: false, checked: false },
+            { name: "Reba Kizomba (ML)", group: "Guest", fee: "€20", notes: "", getsBadge: false, checked: false },
+            { name: "Parlons Kizundi", group: "Guest", fee: "€80 + €20 - Full Pass", notes: "€80 + €20 drink card", getsBadge: false, checked: false },
+            { name: "Melissa Lopes", group: "Guest", fee: "€20", notes: "", getsBadge: false, checked: false },
+            { name: "Williamne Van der sur", group: "Guest", fee: "€20", notes: "", getsBadge: false, checked: false },
+            { name: "Jeanny De Roudanie", group: "Guest", fee: "€20", notes: "", getsBadge: false, checked: false },
+            { name: "Dorick Banks", group: "Guest", fee: "€20", notes: "", getsBadge: false, checked: false },
+            { name: "Cheyenne Pinert", group: "Guest", fee: "€20", notes: "", getsBadge: false, checked: false },
+            { name: "Charlotte Gaugneux", group: "Guest", fee: "€20", notes: "", getsBadge: false, checked: false },
+            { name: "Steffi Vog", group: "Guest", fee: "€20", notes: "", getsBadge: false, checked: false },
+            { name: "Renee Blok", group: "Guest", fee: "€20", notes: "", getsBadge: false, checked: false },
+            { name: "Dipmi Jeanne", group: "Guest", fee: "€40", notes: "", getsBadge: false, checked: true },
+            { name: "Rozile", group: "Guest", fee: "€20", notes: "", getsBadge: false, checked: false },
+            { name: "Jermain", group: "Guest", fee: "€20", notes: "", getsBadge: false, checked: false },
+            { name: "Kingsley Obi", group: "Guest", fee: "€20", notes: "", getsBadge: false, checked: false },
+            { name: "Odimaka", group: "Guest", fee: "€20", notes: "OK", getsBadge: false, checked: false },
+            { name: "Afonso Alkes [Day pass]", group: "Guest", fee: "€20", notes: "", getsBadge: false, checked: false },
+            { name: "Lau", group: "Guest", fee: "OK", notes: "", getsBadge: false, checked: false },
+            { name: "Laura Rico", group: "Guest", fee: "OK", notes: "", getsBadge: false, checked: false },
+            { name: "Mariska Rijk", group: "Guest", fee: "€20", notes: "", getsBadge: false, checked: false },
+            { name: "Cheikh Tidiame Diaware", group: "Guest", fee: "€20", notes: "OK", getsBadge: false, checked: false },
+        ];
+
+
+        // --- UI Elements ---
+        let guestListBody, searchInput, groupFilter, statusFilter, noResults;
+        let addGuestForm, newNameInput, nameError, newGroupInput, newFeeInput, newNotesInput, newBadgeInput;
+        let filteredCountEl, totalCountEl, checkedInCountEl, remainingCountEl;
+        let auditButton, summaryButton, geminiModal, geminiModalTitle, geminiModalContent, geminiModalClose;
+
+        // --- Global Data Store (from Firestore) ---
+        let globalGuestList = [];
+
+        // --- Gemini API Helper ---
+        const GEMINI_API_KEY = ""; // Kept blank, will be provided by environment
+        const GEMINI_API_URL = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-preview-09-2025:generateContent?key=${GEMINI_API_KEY}`;
+
+        /**
+         * Calls the Gemini API with exponential backoff.
+         * @param {object} payload - The payload to send to the API.
+         * @param {number} maxRetries - Maximum number of retries.
+         * @returns {Promise<string>} - The generated text.
+         */
+        async function callGeminiApi(payload, maxRetries = 3) {
+            let attempt = 0;
+            let delay = 1000; // 1 second
+
+            while (attempt < maxRetries) {
+                try {
+                    const response = await fetch(GEMINI_API_URL, {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify(payload)
+                    });
+
+                    if (!response.ok) {
+                        throw new Error(`HTTP error! status: ${response.status}`);
+                    }
+
+                    const result = await response.json();
+                    
+                    if (result.candidates && result.candidates.length > 0 &&
+                        result.candidates[0].content && result.candidates[0].content.parts &&
+                        result.candidates[0].content.parts.length > 0) {
+                        return result.candidates[0].content.parts[0].text;
+                    } else {
+                        // Don't log this as an error, it might just be no text found
+                        if (result.promptFeedback) {
+                            console.warn("Gemini API call returned feedback:", result.promptFeedback);
+                            throw new Error(`Gemini API call failed with feedback: ${JSON.stringify(result.promptFeedback)}`);
+                        }
+                        throw new Error("Invalid response structure from Gemini API.");
+                    }
+
+                } catch (error) {
+                    // Don't log retries
+                    // console.warn(`Gemini API call failed on attempt ${attempt + 1}: ${error.message}`);
+                    attempt++;
+                    if (attempt >= maxRetries) {
+                        console.error(`Failed to get response from Gemini after ${maxRetries} attempts.`, error);
+                        throw new Error(`Failed to get response from Gemini after ${maxRetries} attempts.`);
+                    }
+                    await new Promise(resolve => setTimeout(resolve, delay));
+                    delay *= 2; // Exponential backoff
+                }
+            }
+            return "Error: Could not retrieve response.";
+        }
+
+        /**
+         * Shows the modal with the given title and content.
+         * @param {string} title - The title for the modal.
+         * @param {string} content - The content (HTML or text) for the modal.
+         * @param {boolean} isLoading - If true, shows a loading spinner.
+         */
+        function showModal(title, content, isLoading = false) {
+            geminiModalTitle.textContent = title;
+            if (isLoading) {
+                geminiModalContent.innerHTML = `
+                    <div class="flex justify-center items-center h-24">
+                        <svg class="animate-spin -ml-1 mr-3 h-8 w-8 text-white" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24">
+                            <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
+                            <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
+                        </svg>
+                        <span class="text-lg">Generating...</span>
+                    </div>`;
+            } else {
+                geminiModalContent.innerHTML = content;
+            }
+            geminiModal.classList.remove('hidden');
+            geminiModal.classList.add('modal-open');
+        }
+
+        /**
+         * Hides the modal.
+         */
+        function hideModal() {
+            geminiModal.classList.remove('modal-open');
+            geminiModal.classList.add('hidden');
+        }
+
+        /**
+         * Runs the guest list audit with Gemini.
+         */
+        async function auditList() {
+            if (globalGuestList.length === 0) {
+                showModal("Audit Report", "<p>Your guest list is empty. Add some guests first!</p>");
+                return;
+            }
+
+            showModal("Audit Report", "", true); // Show loading state
+
+            const systemPrompt = `You are an expert event coordinator's assistant. You will be given a guest list as a JSON array.
+Your task is to audit this list and find potential problems.
+Specifically, look for:
+1.  **Potential Duplicates:** Guests with the exact same name.
+2.  **Similar Names:** Guests with very similar or misspelled names that might be the same person (e.g., "Christina Hobbs" vs. "Kristina Hobs" or "DJ Jack" vs. "DJ Jack (Joao Ftecas)").
+3.  **Inconsistent Data:** Guests with unusual 'fee' entries (e.g., 'OK' vs '€20') or notes that seem contradictory.
+
+Please format your response as a simple HTML list. Use <ul> for the list and <li> for each potential issue you find.
+If no issues are found, simply return "<p>No potential issues found. The list looks clean!</p>".
+Be concise and clear.`;
+            
+            // Only send relevant fields to the API
+            const simplifiedList = globalGuestList.map(g => ({
+                name: g.name,
+                fee: g.fee,
+                notes: g.notes
+            }));
+            const userQuery = `Here is the guest list: ${JSON.stringify(simplifiedList)}`;
+
+            try {
+                const payload = {
+                    contents: [{ parts: [{ text: userQuery }] }],
+                    systemInstruction: { parts: [{ text: systemPrompt }] }
+                };
+                
+                const responseHtml = await callGeminiApi(payload);
+                showModal("Audit Report", responseHtml);
+            } catch (error) {
+                console.error("Error during audit:", error);
+                showModal("Audit Report", `<p class="text-red-400">An error occurred while generating the audit. Please try again later.</p>`);
+            }
+        }
+
+        /**
+         * Generates a natural language summary of the event status.
+         */
+        async function generateSummary() {
+            if (globalGuestList.length === 0) {
+                showModal("Event Summary", "<p>Your guest list is empty. Add some guests first!</p>");
+                return;
+            }
+
+            showModal("Event Summary", "", true); // Show loading state
+
+            // Calculate stats
+            const total = globalGuestList.length;
+            const checkedIn = globalGuestList.filter(g => g.checked).length;
+            const remaining = total - checkedIn;
+            const groups = globalGuestList.reduce((acc, guest) => {
+                acc[guest.group] = (acc[guest.group] || 0) + 1;
+                return acc;
+            }, {});
+            const checkedInGroups = globalGuestList.reduce((acc, guest) => {
+                if (guest.checked) {
+                    acc[guest.group] = (acc[guest.group] || 0) + 1;
+                }
+                return acc;
+            }, {});
+
+            let statsSummary = `Total Guests: ${total}\nChecked In: ${checkedIn}\nRemaining: ${remaining}\n\n`;
+            statsSummary += `Total by Group:\n`;
+            for (const [group, count] of Object.entries(groups)) {
+                statsSummary += `- ${group}: ${count}\n`;
+            }
+            statsSummary += `\nChecked In by Group:\n`;
+            for (const [group, count] of Object.entries(checkedInGroups)) {
+                statsSummary += `- ${group}: ${count} (out of ${groups[group] || 0})\n`;
+            }
+
+            const systemPrompt = "You are an event manager. You will be given the current check-in statistics. Provide a brief, friendly, and natural language summary of the event's progress. Be encouraging and professional. Just provide the text summary, no extra formatting.";
+            const userQuery = `Here are the current stats:\n${statsSummary}`;
+
+            try {
+                const payload = {
+                    contents: [{ parts: [{ text: userQuery }] }],
+                    systemInstruction: { parts: [{ text: systemPrompt }] }
+                };
+                
+                const responseText = await callGeminiApi(payload);
+                // Convert newlines to <br> for HTML display
+                const responseHtml = `<p class="whitespace-pre-wrap">${responseText}</p>`;
+                showModal("Event Summary", responseHtml);
+            } catch (error) {
+                console.error("Error during summary generation:", error);
+                showModal("Event Summary", `<p class="text-red-400">An error occurred while generating the summary. Please try again later.</p>`);
+            }
+        }
+
+        /**
+         * Initializes Firebase and starts the application.
+         */
+        async function initFirebase() {
+            try {
+                // Get config from global variables provided by the environment
+                const firebaseConfig = JSON.parse(__firebase_config);
+                appId = typeof __app_id !== 'undefined' ? __app_id : 'default-app-id';
+
+                const app = initializeApp(firebaseConfig);
+                db = getFirestore(app);
+                auth = getAuth(app);
+                setLogLevel('Debug');
+
+                // Sign in the user
+                onAuthStateChanged(auth, async (user) => {
+                    if (user) {
+                        // console.log("User authenticated:", user.uid);
+                        // User is signed in, now we can interact with Firestore.
+                        await initializeAppLogic();
+                    } else {
+                        // console.log("User is not authenticated.");
+                    }
+                });
+
+                // Use custom token if available, otherwise sign in anonymously
+                if (typeof __initial_auth_token !== 'undefined' && __initial_auth_token) {
+                    await signInWithCustomToken(auth, __initial_auth_token);
+                } else {
+                    await signInAnonymously(auth);
+                }
+
+            } catch (error) {
+                console.error("Firebase initialization failed:", error);
+                document.body.innerHTML = `<div class="p-8 text-red-300">Error: Could not connect to the database.</div>`;
+            }
+        }
+
+        /**
+         * Seeds the database with the original list if it's empty.
+         */
+        async function seedDatabaseIfNeeded() {
+            const collectionRef = collection(db, guestsCollectionPath());
+            const snapshot = await getDocs(collectionRef);
+            
+            if (snapshot.empty) {
+                // console.log("Database is empty. Seeding with original data...");
+                const batch = writeBatch(db);
+                originalGuestData.forEach(guest => {
+                    const docRef = doc(collectionRef); // Create a new doc with a random ID
+                    batch.set(docRef, guest);
+                });
+                await batch.commit();
+                // console.log("Database seeded.");
+            } else {
+                // console.log("Database already contains data.");
+            }
+        }
+
+        /**
+         * Attaches all event listeners and sets up the live data snapshot.
+         */
+        async function initializeAppLogic() {
+            // Get all UI elements
+            guestListBody = document.getElementById('guestListBody');
+            searchInput = document.getElementById('searchInput');
+            groupFilter = document.getElementById('groupFilter');
+            statusFilter = document.getElementById('statusFilter');
+            noResults = document.getElementById('noResults');
+            addGuestForm = document.getElementById('addGuestForm');
+            newNameInput = document.getElementById('newName');
+            nameError = document.getElementById('nameError');
+            newGroupInput = document.getElementById('newGroup');
+            newFeeInput = document.getElementById('newFee');
+            newNotesInput = document.getElementById('newNotes');
+            newBadgeInput = document.getElementById('newBadge');
+            filteredCountEl = document.getElementById('filteredCount');
+            totalCountEl = document.getElementById('totalCount');
+            checkedInCountEl = document.getElementById('checkedInCount');
+            remainingCountEl = document.getElementById('remainingCount');
+            
+            // Get Gemini feature elements
+            auditButton = document.getElementById('auditButton');
+            summaryButton = document.getElementById('summaryButton');
+            geminiModal = document.getElementById('geminiModal');
+            geminiModalTitle = document.getElementById('geminiModalTitle');
+            geminiModalContent = document.getElementById('geminiModalContent');
+            geminiModalClose = document.getElementById('geminiModalClose');
+            
+            // 1. Seed database if it's the first time
+            await seedDatabaseIfNeeded();
+
+            // 2. Set up the live snapshot listener
+            const collectionRef = collection(db, guestsCollectionPath());
+            onSnapshot(collectionRef, (querySnapshot) => {
+                globalGuestList = [];
+                querySnapshot.forEach((doc) => {
+                    globalGuestList.push({ id: doc.id, ...doc.data() });
+                });
+                // console.log("Data updated from Firestore:", globalGuestList.length, "guests");
+                renderList();
+            }, (error) => {
+                console.error("Error listening to database:", error);
+            });
+
+            // 3. Attach all event listeners
+            setupEventListeners();
+        }
+
+        /**
+         * Updates the global counters in the footer.
+         */
+        function updateGlobalCounts() {
+            const totalGuests = globalGuestList.length;
+            const totalCheckedIn = globalGuestList.filter(g => g.checked).length;
+            const totalRemaining = totalGuests - totalCheckedIn;
+
+            totalCountEl.textContent = totalGuests;
+            checkedInCountEl.textContent = totalCheckedIn;
+            remainingCountEl.textContent = totalRemaining;
+        }
+
+        /**
+         * Renders the guest list UI based on current filters and global data.
+         */
+        function renderList() {
+            if (!globalGuestList || !guestListBody) return; // Guard against initial null
+
+            const searchTerm = searchInput.value.toLowerCase();
+            const group = groupFilter.value;
+            const status = statusFilter.value;
+
+            const filteredGuests = globalGuestList.filter(guest => {
+                const nameMatch = guest.name.toLowerCase().includes(searchTerm);
+                const groupMatch = (group === 'all') || (guest.group === group);
+                const statusMatch = (status === 'all') ||
+                                    (status === 'checked' && guest.checked) ||
+                                    (status === 'unchecked' && !guest.checked);
+                return nameMatch && groupMatch && statusMatch;
+            });
+            
+            filteredGuests.sort((a, b) => a.name.localeCompare(b.name));
+            guestListBody.innerHTML = ''; 
+
+            if (filteredGuests.length === 0) {
+                noResults.style.display = 'block';
+            } else {
+                noResults.style.display = 'none';
+                filteredGuests.forEach(guest => {
+                    const row = document.createElement('tr');
+                    row.className = `transition-colors duration-150 ${guest.checked ? 'bg-gray-800' : 'bg-gray-800'}`;
+                    
+                    const badgeIcon = guest.getsBadge 
+                        ? `<span class="px-2 py-0.5 text-xs font-medium rounded-full bg-blue-600 text-blue-100">Badge</span>`
+                        : `<span class="text-gray-500">-</span>`;
+                        
+                    const checkedAttr = guest.checked ? 'checked' : '';
+                    
+                    row.innerHTML = `
+                        <td class="p-4 w-16">
+                            <input type="checkbox" data-id="${guest.id}" class="h-5 w-5 rounded bg-gray-600 border-gray-500 text-blue-500 focus:ring-blue-500" ${checkedAttr}>
+                        </td>
+                        <td class="p-4 font-medium text-white editable" data-id="${guest.id}" data-field="name" title="Double-click to edit">${guest.name}</td>
+                        <td class="p-4 text-gray-300 editable" data-id="${guest.id}" data-field="group" title="Double-click to edit">${guest.group}</td>
+                        <td class="p-4 text-gray-300">${badgeIcon}</td>
+                        <td class="p-4 text-gray-300">${guest.fee}</td>
+                        <td class="p-4 text-gray-400 text-sm">${guest.notes}</td>
+                    `;
+                    guestListBody.appendChild(row);
+                });
+            }
+            
+            filteredCountEl.textContent = filteredGuests.length;
+            updateGlobalCounts();
+        }
+
+        /**
+         * Attaches all interactive event listeners to the page.
+         */
+        function setupEventListeners() {
+            // Handle Add Guest Form
+            addGuestForm.addEventListener('submit', async (e) => {
+                e.preventDefault(); 
+                const name = newNameInput.value.trim();
+
+                if (!name) {
+                    newNameInput.classList.add('border-error');
+                    nameError.classList.remove('hidden');
+                    return;
+                }
+                
+                newNameInput.classList.remove('border-error');
+                nameError.classList.add('hidden');
+
+                const newGuest = {
+                    name: name,
+                    group: newGroupInput.value,
+                    fee: newFeeInput.value || 'N/A',
+                    notes: newNotesInput.value,
+                    getsBadge: newBadgeInput.checked,
+                    checked: false 
+                };
+
+                try {
+                    await addDoc(collection(db, guestsCollectionPath()), newGuest);
+                    addGuestForm.reset();
+                    searchInput.value = name;
+                } catch (error) {
+                    console.error("Error adding document: ", error);
+                }
+            });
+
+            // Clear name error
+            newNameInput.addEventListener('input', () => {
+                if (newNameInput.value.trim()) {
+                    newNameInput.classList.remove('border-error');
+                    nameError.classList.add('hidden');
+                }
+            });
+
+            // Handle check-in
+            guestListBody.addEventListener('change', async (e) => {
+                if (e.target.type === 'checkbox') {
+                    const docId = e.target.dataset.id;
+                    const isChecked = e.target.checked;
+                    
+                    try {
+                        const guestRef = doc(db, guestsCollectionPath(), docId);
+                        await updateDoc(guestRef, { checked: isChecked });
+                    } catch (error) {
+                        console.error("Error updating check status: ", error);
+                    }
+                }
+            });
+
+            // Handle in-place editing
+            guestListBody.addEventListener('dblclick', (e) => {
+                const cell = e.target.closest('td.editable');
+                if (!cell) return;
+                if (cell.querySelector('.edit-input, .edit-select')) return;
+
+                const docId = cell.dataset.id;
+                const field = cell.dataset.field;
+                const guest = globalGuestList.find(g => g.id === docId);
+                if (!guest) return;
+
+                const currentValue = guest[field];
+                const originalHtml = cell.innerHTML; // Save original HTML
+                cell.innerHTML = ''; 
+
+                let editor;
+
+                if (field === 'name') {
+                    editor = document.createElement('input');
+                    editor.type = 'text';
+                    editor.value = currentValue;
+                    editor.className = 'edit-input';
+                } else if (field === 'group') {
+                    editor = document.createElement('select');
+                    editor.className = 'edit-select';
+                    const groups = ['Guest', 'Artist', 'Team'];
+                    groups.forEach(group => {
+                        const option = document.createElement('option');
+                        option.value = group;
+                        option.textContent = group;
+                        if (group === currentValue) option.selected = true;
+                        editor.appendChild(option);
+                    });
+                }
+
+                if (!editor) {
+                    cell.innerHTML = originalHtml; // Restore if something went wrong
+                    return;
+                }
+
+                const save = async () => {
+                    const newValue = editor.value.trim();
+                    
+                    // Don't re-render here. onSnapshot will do it.
+                    if (field === 'name' && newValue === '') {
+                        cell.innerHTML = originalHtml; // Restore original on empty
+                        return;
+                    }
+                    
+                    if (newValue !== currentValue) {
+                         try {
+                            const guestRef = doc(db, guestsCollectionPath(), docId);
+                            await updateDoc(guestRef, { [field]: newValue });
+                        } catch (error) {
+                            console.error("Error updating field: ", error);
+                            cell.innerHTML = originalHtml; // Restore on error
+                        }
+                    } else {
+                        cell.innerHTML = originalHtml; // Restore if no change
+                    }
+                    // The 'renderList()' call is removed. Firestore's onSnapshot
+                    // will detect the change and re-render the list automatically.
+                };
+
+                const cancel = () => {
+                    cell.innerHTML = originalHtml; // Restore original value
+                };
+
+                editor.addEventListener('blur', save);
+                editor.addEventListener('keydown', (e) => {
+                    if (e.key === 'Enter') {
+                        e.preventDefault();
+                        editor.blur(); 
+                    }
+                    if (e.key === 'Escape') {
+                        e.preventDefault();
+                        cancel();
+                    }
+                });
+                
+                cell.appendChild(editor);
+                editor.focus();
+            });
+
+            // Handle filters
+            searchInput.addEventListener('input', renderList);
+            groupFilter.addEventListener('change', renderList);
+            statusFilter.addEventListener('change', renderList);
+
+            // Handle Gemini feature buttons
+            auditButton.addEventListener('click', auditList);
+            summaryButton.addEventListener('click', generateSummary);
+            geminiModalClose.addEventListener('click', hideModal);
+            geminiModal.addEventListener('click', (e) => {
+                if (e.target === geminiModal) {
+                    hideModal(); // Close if clicking on the background
+                }
+            });
+        }
+
+        // --- START THE APP ---
+        document.addEventListener('DOMContentLoaded', initFirebase);
+
+    </script>
+
+    <style>
+        /* Custom styles */
+        body {
+            font-family: 'Inter', sans-serif;
+        }
+        .table-scrollbar {
+            max-height: 60vh;
+            overflow-y: auto;
+        }
+        /* Custom scrollbar for webkit browsers */
+        .table-scrollbar::-webkit-scrollbar {
+            width: 8px;
+        }
+        .table-scrollbar::-webkit-scrollbar-track {
+            background: #2d3748; /* dark-gray-800 */
+        }
+        .table-scrollbar::-webkit-scrollbar-thumb {
+            background: #4a5568; /* dark-gray-600 */
+            border-radius: 4px;
+        }
+        .table-scrollbar::-webkit-scrollbar-thumb:hover {
+            background: #718096; /* dark-gray-500 */
+        }
+        /* Simple border for required field error */
+        .border-error {
+            border-color: #e53e3e; /* red-500 */
+        }
+        /* Style for editable cells */
+        .editable {
+            cursor: pointer;
+            position: relative;
+        }
+        /* Show a subtle hover background on editable cells */
+        tbody tr:hover .editable {
+             background-color: #4a5568; /* gray-600 */
+        }
+        /* Style for the input fields during edit */
+        .edit-input, .edit-select {
+            width: 100%;
+            padding: 4px 6px;
+            margin: -4px -6px; /* Fill the cell padding */
+            background-color: #1a202c; /* gray-900 */
+            border: 1px solid #4299e1; /* blue-500 */
+            color: white;
+            border-radius: 4px;
+            box-sizing: border-box;
+        }
+        .edit-select {
+            padding: 3px 6px; /* Selects need slightly different padding */
+        }
+        
+        /* Modal styles */
+        .modal-backdrop {
+            background-color: rgba(0, 0, 0, 0.75);
+            transition: opacity 0.3s ease-in-out;
+        }
+        .modal-content {
+            transition: all 0.3s ease-in-out;
+            transform: translateY(-20px);
+            opacity: 0;
+        }
+        .modal-open .modal-content {
+            transform: translateY(0);
+            opacity: 1;
+        }
+    </style>
+</head>
+<body class="bg-gray-900 text-gray-100 p-4 md:p-8 min-h-screen">
+
+    <div class="max-w-7xl mx-auto">
+        <h1 class="text-3xl md:text-4xl font-bold mb-6 text-center text-white">Digital Guest List (Live)</h1>
+
+        <!-- Add New Guest Form -->
+        <div class="bg-gray-800 rounded-lg shadow-xl p-4 md:p-6 mb-6">
+            <h2 class="text-xl font-semibold mb-4">Add New Guest</h2>
+            <form id="addGuestForm" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
+                <!-- Name -->
+                <div class="md:col-span-1">
+                    <label for="newName" class="block text-sm font-medium text-gray-300 mb-1">Name</label>
+                    <input type="text" id="newName" placeholder="Guest Name" class="w-full bg-gray-700 border border-gray-600 text-white rounded-lg p-2.5 focus:outline-none focus:ring-2 focus:ring-blue-500">
+                    <p id="nameError" class="text-red-500 text-xs mt-1 hidden">Name is required.</p>
+                </div>
+                <!-- Group -->
+                <div class="md:col-span-1">
+                    <label for="newGroup" class="block text-sm font-medium text-gray-300 mb-1">Group</label>
+                    <select id="newGroup" class="w-full bg-gray-700 border border-gray-600 text-white rounded-lg p-2.5 focus:outline-none focus:ring-2 focus:ring-blue-500 h-[46px]">
+                        <option>Guest</option>
+                        <option>Artist</option>
+                        <option>Team</option>
+                    </select>
+                </div>
+                <!-- Fee -->
+                <div class="md:col-span-1">
+                    <label for="newFee" class="block text-sm font-medium text-gray-300 mb-1">Fee / Payment</label>
+                    <input type="text" id="newFee" placeholder="e.g., €20 or OK" class="w-full bg-gray-700 border border-gray-600 text-white rounded-lg p-2.5 focus:outline-none focus:ring-2 focus:ring-blue-500">
+                </div>
+                <!-- Notes -->
+                <div class="md:col-span-1">
+                    <label for="newNotes" class="block text-sm font-medium text-gray-300 mb-1">Notes</label>
+                    <input type="text" id="newNotes" placeholder="Optional notes" class="w-full bg-gray-700 border border-gray-600 text-white rounded-lg p-2.5 focus:outline-none focus:ring-2 focus:ring-blue-500">
+                </div>
+                <!-- Badge & Submit Button -->
+                <div class="md:col-span-2 lg:col-span-4 flex items-end justify-between gap-4 mt-2">
+                    <!-- Badge Checkbox -->
+                    <div class="flex items-center h-10">
+                        <input id="newBadge" type="checkbox" class="h-5 w-5 rounded bg-gray-600 border-gray-500 text-blue-500 focus:ring-blue-500">
+                        <label for="newBadge" class="ml-2 text-sm font-medium text-gray-300">Gets Badge?</label>
+                    </div>
+                    <!-- Submit Button -->
+                    <button type="submit" class="bg-blue-600 hover:bg-blue-700 text-white font-medium rounded-lg px-6 py-2.5 transition-colors duration-150 h-10">Add Guest</button>
+                </div>
+            </form>
+        </div>
+
+        <!-- Gemini AI Features -->
+        <div class="mb-6 p-4 bg-gray-800 rounded-lg shadow-xl flex flex-col sm:flex-row gap-4 justify-center">
+            <button id="auditButton" class="flex-1 bg-gradient-to-r from-purple-500 to-indigo-600 hover:from-purple-600 hover:to-indigo-700 text-white font-medium rounded-lg px-5 py-3 transition-all duration-150 shadow-md hover:shadow-lg flex items-center justify-center gap-2">
+                <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor" class="w-5 h-5"><path d="M10.893 2.22c.386.197.683.44.922.716l.002.003a2.44 2.44 0 0 1 .533.91.43.43 0 0 0 .028.028 2.44 2.44 0 0 1 .91.533l.003.002c.276.239.52.536.716.922a2.45 2.45 0 0 1 .408 1.41l-.001.002.002.003a2.45 2.45 0 0 1 0 2.48l-.002.003.001.002a2.45 2.45 0 0 1-.408 1.41c-.197.386-.44.683-.716.922l-.003.002a2.44 2.44 0 0 1-.91.533.43.43 0 0 0-.028.028 2.44 2.44 0 0 1-.533.91l-.002.003c-.239.276-.536.52-.922.716a2.45 2.45 0 0 1-1.41.408l-.002-.001-.003.002a2.45 2.45 0 0 1-2.48 0l-.003-.002-.002.001a2.45 2.45 0 0 1-1.41-.408c-.386-.197-.683-.44-.922-.716l-.002-.003a2.44 2.44 0 0 1-.533-.91.43.43 0 0 0-.028-.028 2.44 2.44 0 0 1-.91-.533l-.003-.002c-.276-.239-.52-.536-.716-.922a2.45 2.45 0 0 1-.408-1.41l.001-.002-.002-.003a2.45 2.45 0 0 1 0-2.48l.002-.003-.001-.002a2.45 2.45 0 0 1 .408-1.41c.197-.386.44-.683.716.922l.003-.002a2.44 2.44 0 0 1 .91-.533.43.43 0 0 0 .028-.028 2.44 2.44 0 0 1 .533-.91l.002-.003c.239-.276.536.52.922-.716a2.45 2.45 0 0 1 1.41-.408l.002.001.003-.002a2.45 2.45 0 0 1 2.48 0l.003.002.002-.001a2.45 2.45 0 0 1 1.41.408ZM13 8.25a3 3 0 1 0-6 0 3 3 0 0 0 6 0ZM6.75 12a1.5 1.5 0 0 0 0 3h6.5a1.5 1.5 0 0 0 0-3H6.75Z" clip-rule="evenodd" /></svg>
+                ✨ Audit List
+            </button>
+            <button id="summaryButton" class="flex-1 bg-gradient-to-r from-green-500 to-teal-600 hover:from-green-600 hover:to-teal-700 text-white font-medium rounded-lg px-5 py-3 transition-all duration-150 shadow-md hover:shadow-lg flex items-center justify-center gap-2">
+                <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor" class="w-5 h-5"><path fill-rule="evenodd" d="M15.962 2.61a.75.75 0 0 1 .238.992l-8.25 12.75a.75.75 0 0 1-1.2.062l-4.25-5.5a.75.75 0 1 1 1.22-.938l3.52 4.558 7.56-11.694a.75.75 0 0 1 .992-.238Z" clip-rule="evenodd" /><path d="M14.75 8.75a.75.75 0 0 0-1.5 0v5.5a.75.75 0 0 0 1.5 0v-5.5Z" /><path d="M11.25 10.75a.75.75 0 0 0-1.5 0v3.5a.75.75 0 0 0 1.5 0v-3.5Z" /><path d="M7.75 12.25a.75.75 0 0 0-1.5 0v2a.75.75 0 0 0 1.5 0v-2Z" /></svg>
+                ✨ Generate Summary
+            </button>
+        </div>
+
+        <!-- Controls -->
+        <div class="mb-6 flex flex-col md:flex-row gap-4">
+            <!-- Search -->
+            <div class="relative flex-grow">
+                <input
+                    type="text"
+                    id="searchInput"
+                    placeholder="Search by name..."
+                    class="w-full pl-10 pr-4 py-3 bg-gray-800 border border-gray-700 text-white rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
+                >
+                <svg class="w-5 h-5 text-gray-400 absolute left-3 top-1/2 -translate-y-1/2" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="m21 21-5.197-5.197m0 0A7.5 7.5 0 1 0 5.196 5.196a7.5 7.5 0 0 0 10.607 10.607Z" />
+                </svg>
+            </div>
+
+            <!-- Filters -->
+            <div class="flex flex-col sm:flex-row gap-2">
+                <!-- Group Filter -->
+                <select id="groupFilter" class="bg-gray-800 border border-gray-700 text-white rounded-lg px-4 py-3 focus:outline-none focus:ring-2 focus:ring-blue-500">
+                    <option value="all">All Groups</option>
+                    <option value="Guest">Guests</option>
+                    <option value="Artist">Artists</option>
+                    <option value="Team">Team</option>
+                </select>
+                <!-- Status Filter -->
+                <select id="statusFilter" class="bg-gray-800 border border-gray-700 text-white rounded-lg px-4 py-3 focus:outline-none focus:ring-2 focus:ring-blue-500">
+                    <option value="all">All Statuses</option>
+                    <option value="checked">Checked In</option>
+                    <option value="unchecked">Not Checked In</option>
+                </select>
+            </div>
+        </div>
+
+        <!-- Guest List Table -->
+        <div class="bg-gray-800 rounded-lg shadow-xl overflow-hidden">
+            <div class="table-scrollbar">
+                <table class="w-full min-w-max">
+                    <thead class="bg-gray-700 sticky top-0">
+                        <tr>
+                            <th class="p-4 text-left text-xs font-medium text-gray-300 uppercase tracking-wider w-16">Check</th>
+                            <th class="p-4 text-left text-xs font-medium text-gray-300 uppercase tracking-wider">Name</th>
+                            <th class="p-4 text-left text-xs font-medium text-gray-300 uppercase tracking-wider">Group</th>
+                            <th class="p-4 text-left text-xs font-medium text-gray-300 uppercase tracking-wider">Badge</th>
+                            <th class="p-4 text-left text-xs font-medium text-gray-300 uppercase tracking-wider">Fee / Payment</th>
+                            <th class="p-4 text-left text-xs font-medium text-gray-300 uppercase tracking-wider">Notes</th>
+                        </tr>
+                    </thead>
+                    <tbody id="guestListBody" class="divide-y divide-gray-700">
+                        <!-- Guest rows will be inserted here by JavaScript -->
+                    </tbody>
+                </table>
+            </div>
+            <div id="noResults" class="hidden text-center p-8 text-gray-400">
+                No guests found matching your criteria.
+            </div>
+        </div>
+        
+        <!-- Footer Statistics -->
+        <footer class="text-center text-gray-400 mt-6 text-sm grid grid-cols-1 md:grid-cols-3 gap-3 items-center">
+            <div class="text-left">
+                Filtered: <span id="filteredCount" class="font-medium text-gray-200">0</span>
+            </div>
+            <div class="text-center">
+                Total Registered: <span id="totalCount" class="font-medium text-lg text-white">0</span>
+            </div>
+            <div class="text-right flex justify-center md:justify-end gap-4">
+                <span>Checked In: <span id="checkedInCount" class="font-medium text-green-400 text-base">0</span></span>
+                <span>Remaining: <span id="remainingCount" class="font-medium text-yellow-400 text-base">0</span></span>
+            </div>
+        </footer>
+    </div>
+
+    <!-- Gemini Modal -->
+    <div id="geminiModal" class="hidden fixed inset-0 z-50 overflow-auto modal-backdrop flex items-center justify-center p-4">
+        <div class="modal-content bg-gray-800 w-full max-w-2xl rounded-lg shadow-2xl overflow-hidden opacity-100 transform-none">
+            <!-- Modal Header -->
+            <div class="flex justify-between items-center p-5 border-b border-gray-700">
+                <h3 id="geminiModalTitle" class="text-xl font-semibold text-white">
+                    AI Report
+                </h3>
+                <button id="geminiModalClose" type="button" class="text-gray-400 bg-transparent hover:bg-gray-600 hover:text-white rounded-lg text-sm p-1.5 ml-auto inline-flex items-center">
+                    <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor" class="w-6 h-6"><path stroke-linecap="round" stroke-linejoin="round" d="M6 18 18 6M6 6l12 12" /></svg>
+                    <span class="sr-only">Close modal</span>
+                </button>
+            </div>
+            <!-- Modal Body -->
+            <div id="geminiModalContent" class="p-6 space-y-4 text-gray-300 max-h-[60vh] overflow-y-auto">
+                <!-- Content will be injected here -->
+            </div>
+        </div>
+    </div>
+
+</body>
+</html>
+
